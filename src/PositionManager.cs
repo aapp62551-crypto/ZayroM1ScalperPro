@@ -46,7 +46,11 @@ namespace cAlgo.Robots
 
                 if (profit >= _s.BeAtRR * R)
                 {
-                    double off = sym.Ask - sym.Bid;
+                    // Offset the round-trip commission estimate as well as the
+                    // current spread; this is only a price estimate, not a fill guarantee.
+                    double commissionPrice = _s.CommissionPerLotRT > 0 && sym.PipValue > 0 && sym.LotSize > 0
+                        ? (_s.CommissionPerLotRT / sym.LotSize) / (sym.PipValue / sym.PipSize) : 0;
+                    double off = sym.Ask - sym.Bid + commissionPrice;
                     double be = buy ? p.EntryPrice + off : p.EntryPrice - off;
                     if (buy ? be > target : be < target) target = be;
                 }

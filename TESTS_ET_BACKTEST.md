@@ -1,14 +1,5 @@
-# Tests : réalisés = AUCUN. Procédure à suivre
+# Tests et backtests — statut
 
-À ma connaissance le backtest cTrader se lance depuis cTrader Desktop (Windows/Mac), pas depuis l'iPhone
-(à vérifier dans la doc). Sans PC : DryRun en Cloud = forward-test des signaux, sans risque d'ordre.
+Le workflow de build GitHub Actions vérifie la compilation et produit un .algo lorsque le job réussit. `python -m unittest discover -s research -p 'test_*.py'` vérifie un cas de marché plat sans ordre ; il ne valide pas l'exécution cTrader. Le simulateur OHLC est une approximation séparée. Aucun backtest natif sur 12 mois ni résultat de profit net n'est disponible.
 
-1. Backtest 12 mois : onglet Backtesting, données Tick (ou M1 si indisponible), spread variable,
-   commission réelle du broker. Mettre UN seul symbole dans "Symboles" par run (EURUSD, puis XAUUSD...).
-2. Walk-forward : optimiser (MinScore, MinAdx, AtrSlMult) sur 8 mois, valider sans toucher sur les 4 suivants.
-3. Hors échantillon : période jamais utilisée pour l'optimisation. Rejeter si Profit Factor < 1,2 net de coûts.
-4. Monte-Carlo : exporter la liste des trades (CSV), rééchantillonner 1000 fois l'ordre des trades,
-   regarder le drawdown au 95e percentile.
-5. Surapprentissage : peu de paramètres optimisés, plateaux de performance stables, résultats cohérents
-   sur plusieurs symboles.
-6. Forward : 4 à 8 semaines en DryRun ou démo avant tout argent réel.
+Le workflow `backtest.yml` est volontairement désactivé : cTrader.Automate 1.0.21 rejette net8.0 (CT0004 observé dans le build #17) ; la version actuelle du CLI officiel demande un .algo net8.0. La source de données Dukascopy a répondu HTTP 429 aux essais du workflow de recherche. Quand un outil compatible et des données broker seront disponibles : tester les quatre capitaux de 20 $, 50 $, 100 $, 10 000 $ en ticks avec coûts réellement observés, séparer les périodes chronologiques de développement, validation et test final, et publier les rapports natifs, y compris rejets et coûts. Ne jamais assimiler un build ou une approximation OHLC à ce backtest.
