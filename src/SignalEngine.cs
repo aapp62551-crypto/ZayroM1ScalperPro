@@ -95,6 +95,8 @@ namespace cAlgo.Robots
             // ---- Niveaux SL / TP (prix) ----
             var sym = c.Symbol; double ask = sym.Ask, bid = sym.Bid, spread = ask - bid;
             double entry = d == 1 ? ask : bid;
+            double mid = (ask + bid) / 2;
+            if (d * (mid - e9) <= 0 || d * (mid - cl) > 0.5 * atr) { _log.Debug(c.Name + " rejet: prix live invalide ou entrée tardive"); return null; }
             double comm = _s.CommissionPerLotRT > 0 ? (_s.CommissionPerLotRT / sym.LotSize) / (sym.PipValue / sym.PipSize) : 0;
             double cost = spread + comm;
             if (!double.IsFinite(cost) || !double.IsFinite(entry) || spread < 0 || entry <= 0 || cost < 0) return null;
