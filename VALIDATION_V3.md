@@ -2,7 +2,7 @@
 
 | Fonction | Statut |
 | --- | --- |
-| Compilation | Workflow GitHub Actions ; chaque nouveau commit doit avoir son propre build vert. Projet .NET 8 pour le CLI actuel. |
+| Compilation | Workflow GitHub Actions ; chaque nouveau commit doit avoir son propre build vert. SDK cTrader.Automate 1.0.21 ne permet ici que .NET 6 ; CLI actuel exige un .algo .NET 8. |
 | Sécurité | DryRun activé par défaut ; ordres réels interdits par OnStart, SafetyManager et ExecutionManager. |
 | Drawdown | Référence fixe, maximum des soldes clôturés reconstruit de l'historique disponible et pic d'equity en mémoire. Pics flottants, historique incomplet, dépôts/retraits empêchent une persistance Cloud exacte. |
 | News | Filtre UTC manuel ; aucun flux automatique vérifié sur Cloud. |
@@ -13,7 +13,7 @@
 
 ## Mesures nécessaires
 
-Un compte **démo cTrader** doit être configuré avec identifiants en secrets GitHub Actions et coûts réels vérifiés pour permettre un backtest natif de son historique en ticks. Vérifier la compatibilité .NET 8, la taille minimum, la marge, le spread, le swap et les données disponibles du broker. Tester séparément 20 $, 50 $, 100 $ et 10 000 $ ; réserver une fenêtre chronologique finale hors échantillon et fixer les paramètres avant de la mesurer. Rapporter les rejets d'ordres, le nombre de trades, les coûts, le résultat net, le profit factor et le drawdown. Les chiffres du simulateur OHLC ne remplacent pas ces mesures.
+Le workflow backtest est désactivé : le SDK cTrader.Automate 1.0.21 refuse .NET 8 (erreur CT0004 observée en CI), tandis que le CLI actuel exige un .algo .NET 8. Une chaîne de compilation compatible vérifiée est nécessaire avant les mesures. Il faut ensuite un compte **démo cTrader** avec identifiants en secrets GitHub Actions et frais réels vérifiés. Tester séparément 20 $, 50 $, 100 $ et 10 000 $ ; réserver une fenêtre chronologique finale hors échantillon et fixer les paramètres avant de la mesurer. Rapporter les rejets d'ordres, les coûts, le résultat net, le profit factor et le drawdown. Le simulateur OHLC ne remplace pas ces mesures.
 
 Telegram et le calendrier automatique en temps réel exigeraient un relais externe compatible et vérifié ; son hébergement gratuit fiable sans infrastructure supplémentaire n'est pas établi. Les logs Cloud et les événements UTC saisis manuellement restent utilisables.
 

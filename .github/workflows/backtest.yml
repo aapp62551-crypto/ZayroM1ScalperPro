@@ -1,21 +1,19 @@
-name: V3 tick backtest
+name: Demo tick backtest (manual)
 on:
   workflow_dispatch:
     inputs:
-      spread:
-        description: 'Verified spread in pips'
-        required: true
-      commission:
-        description: 'Verified commission USD per million USD volume'
+      spread_pips:
+        description: 'Verified fixed spread assumption in pips (real spreads vary)'
         required: true
       commission_rt:
-        description: 'Verified round trip commission per lot in account currency'
+        description: 'Verified round-trip commission per standard lot in account currency'
         required: true
 permissions:
   contents: read
 jobs:
   backtest:
-    # Disabled until a supported .NET 8 algo export is available.
+    # The current cTrader.Automate SDK exports net6.0 and the current CLI
+    # requires net8.0 algos. Never claim a native backtest from this workflow.
     if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -28,23 +26,22 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - run: dotnet build ZayroM1ScalperPro.csproj -c Release
-      - name: Run historical simulation only
+      - name: Build cBot
+        run: dotnet build ZayroM1ScalperPro.csproj -c Release
+      - name: Historical simulation only (demo account)
         env:
           CTID: ${{ secrets.CTRADER_DEMO_CTID }}
           PASSWORD: ${{ secrets.CTRADER_DEMO_PASSWORD }}
           ACCOUNT: ${{ secrets.CTRADER_DEMO_ACCOUNT }}
-          SPREAD: ${{ inputs.spread }}
-          COMMISSION: ${{ inputs.commission }}
+          SPREAD: ${{ inputs.spread_pips }}
           COMMISSION_RT: ${{ inputs.commission_rt }}
           BALANCE: ${{ matrix.balance }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$CTID" && test -n "$PASSWORD" && test -n "$ACCOUNT"
-          for v in "$SPREAD" "$COMMISSION" "$COMMISSION_RT"; do
-            [[ "$v" =~ ^[0-9]+([.][0-9]+)?$ ]] || exit 1
-          done
+          [[ "$SPREAD" =~ ^[0-9]+([.][0-9]+)?$ ]]
+          [[ "$COMMISSION_RT" =~ ^[0-9]+([.][0-9]+)?$ ]]
           mkdir -p reports
           algo=$(find bin/Release -name '*.algo' -print -quit)
           test -n "$algo"
@@ -53,7 +50,13 @@ jobs:
           trap 'rm -f "$pwdfile"' EXIT
           chmod 600 "$pwdfile"
           printf '%s' "$PASSWORD" > "$pwdfile"
-          docker run --rm -v "$PWD/reports:/work" -v "$pwdfile:/run/ctrader.pwd:ro" ghcr.io/spotware/ctrader-console:latest backtest /work/bot.algo --ctid="$CTID" --pwd-file=/run/ctrader.pwd --account="$ACCOUNT" --symbol=EURUSD --period=m1 --start="01/12/2025" --end="01/12/2026" --data-mode=ticks --balance="$BALANCE" --commission="$COMMISSION" --commission-type=UsdPerMillionUsdVolume --spread="$SPREAD" --report=/work/report.html --report-json=/work/report.json --DryRun=false --AllowLive=false --CostsVerified=true --ReferenceEquity="$BALANCE" --Symbols_=EURUSD --CommissionPerLotRT="$COMMISSION_RT"
+          docker run --rm -v "$PWD/reports:/work" -v "$pwdfile:/run/ctrader.pwd:ro" ghcr.io/spotware/ctrader-console:5.9.11 \
+            backtest /work/bot.algo --ctid="$CTID" --pwd-file=/run/ctrader.pwd --account="$ACCOUNT" \
+            --symbol=EURUSD --period=m1 --start=01/12/2025 --end=01/12/2026 \
+            --data-mode=ticks --balance="$BALANCE" --commission-auto --spread="$SPREAD" \
+            --report=/work/report.html --report-json=/work/report.json --exit-on-stop \
+            --DryRun=false --AllowLive=false --CostsVerified=true --ReferenceEquity="$BALANCE" \
+            --Symbols_=EURUSD --CommissionPerLotRT="$COMMISSION_RT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
