@@ -1,0 +1,33 @@
+name: Independent research proxy
+on:
+  push:
+    branches: [feature/professional-v3]
+    paths: ['research/**', '.github/workflows/research.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy pandas
+      - run: python -m py_compile research/*.py
+      - run: python research/download.py
+      - name: Hypothetical cost sensitivity (not verified broker fees)
+        run: |
+          mkdir -p reports
+          for spread in 0.2 0.8 1.2; do
+            python -c "import pandas as p; x=p.read_csv('eurusd_bid.csv'); x[['open','high','low','close']]+=float('$spread')*0.00005; x.to_csv('mid.csv',index=False)"
+            python research/backtest.py mid.csv --spread-pips "$spread" --commission-rt 7 > "reports/spread-$spread.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preliminary-research
+          path: reports/
+          if-no-files-found: warn
