@@ -88,14 +88,14 @@ namespace cAlgo.Robots
             var sym = sg.Ctx.Symbol;
             double valuePerUnitPerPrice = sym.PipValue / sym.PipSize;
             double lossPerUnit = (sg.SlDist + sg.CostPrice) * valuePerUnitPerPrice;
-            if (lossPerUnit <= 0) { reason = "perte unitaire invalide"; return 0; }
+            if (!double.IsFinite(lossPerUnit) || lossPerUnit <= 0 || !double.IsFinite(riskMoney) || riskMoney <= 0) { reason = "perte unitaire invalide"; return 0; }
 
             double units = sym.NormalizeVolumeInUnits(riskMoney / lossPerUnit, RoundingMode.Down);
-            if (units < sym.VolumeInUnitsMin) { reason = "volume minimum du broker > risque autorisé (aucun dépassement toléré)"; return 0; }
+            if (!double.IsFinite(units) || units < sym.VolumeInUnitsMin) { reason = "volume minimum du broker > risque autorisé (aucun dépassement toléré)"; return 0; }
             if (units > sym.VolumeInUnitsMax) units = sym.VolumeInUnitsMax;
 
             double margin = sym.GetEstimatedMargin(sg.Type, units);
-            if (margin * _s.MarginBuffer > _r.Account.FreeMargin) { reason = "marge libre insuffisante"; return 0; }
+            if (!double.IsFinite(margin) || margin < 0 || margin * _s.MarginBuffer > _r.Account.FreeMargin) { reason = "marge libre insuffisante"; return 0; }
             return units;
         }
     }
