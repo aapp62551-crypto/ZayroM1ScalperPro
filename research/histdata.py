@@ -45,6 +45,14 @@ def parse_archive(data):
 
 def validate(x, start, end):
     x = x[(x.time >= start) & (x.time < end)].sort_values('time')
+    duplicates = x[x.time.duplicated(keep=False)]
+    if not duplicates.empty:
+        # A provider duplicate with different prices would make fill ordering
+        # ambiguous. Exact duplicate bars can safely be de-duplicated.
+        if duplicates.groupby('time')[['open', 'high', 'low', 'close']].nunique().max().max() != 1:
+            raise RuntimeError('Conflicting bars share the same minute')
+        print(f'Removing {int(x.time.duplicated().sum())} identical timestamp/price rows', flush=True)
+        x = x.drop_duplicates('time')
     valid = ((x.high >= x[['open', 'close']].max(axis=1)) &
              (x.low <= x[['open', 'close']].min(axis=1)) &
              (x[['open', 'high', 'low', 'close']] > 0).all(axis=1))
