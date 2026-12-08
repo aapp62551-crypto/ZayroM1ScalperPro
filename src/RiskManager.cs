@@ -38,7 +38,9 @@ namespace cAlgo.Robots
         }
         public double DrawdownRemaining()
         {
-            return _peak * _s.MaxDrawdownPct / 100.0 - (_peak - _r.Account.Equity);
+            double trailing = _peak * _s.MaxDrawdownPct / 100.0 - (_peak - _r.Account.Equity);
+            double reference = _s.ReferenceEquity > 0 ? _s.ReferenceEquity : _peak;
+            return Math.Min(trailing, _r.Account.Equity - reference * (1 - _s.MaxDrawdownPct / 100.0));
         }
 
         public int ConsecLossesToday()
