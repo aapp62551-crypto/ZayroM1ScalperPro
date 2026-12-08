@@ -43,16 +43,22 @@ def run(x, balance, spread, commission):
         w=(t.isocalendar().year,t.isocalendar().week)
         if w!=week: week=w; week_cash=cash
         if pos:
-            d,entry,sl,tp,units,start=pos
+            d,entry,sl,tp,units,start,initial_sl=pos
+            # Adjust protection using only previous closed bar, never current high/low.
+            mark=q.close-d*spread/2
+            progress=d*(mark-entry)/initial_sl
+            if progress>=1: sl=min(sl,-spread)
+            if progress>=1.5: sl=min(sl,d*(entry-mark)+q.atr)
             # Conservative stop first if both touched; bid/ask approximation.
             low=z.low-d*spread/2; high=z.high-d*spread/2
             stop=low<=entry-sl if d==1 else high>=entry+sl
             target=high>=entry+tp if d==1 else low<=entry-tp
             if stop or target or (t-start).total_seconds()>=180:
-                exitprice=entry-d*sl if stop else entry+d*tp if target else z.open-d*spread/2
+                exitprice=(min(entry-sl,z.open-spread/2) if d==1 else max(entry+sl,z.open+spread/2)) if stop else entry+d*tp if target else z.open-d*spread/2
                 pnl=d*(exitprice-entry)*units-commission*units/100000
                 cash+=pnl; trades.append(float(pnl)); pos=None
                 peak=max(peak,cash); dd=max(dd,(peak-cash)/peak)
+            else: pos=(d,entry,sl,tp,units,start,initial_sl)
             continue
         if cash<=balance*.95 or dd>=.05 or cash<=day_cash*.98 or cash<=week_cash*.96 or count>=20 or not 7<=t.hour<20: continue
         atr=q.atr
@@ -85,7 +91,7 @@ def run(x, balance, spread, commission):
         if tp>6*atr or cost>.2*tp: continue
         units=min(100000,int(cash*.0025/(sl+cost)/1000)*1000)
         if units<1000: continue
-        pos=(d,z.open+d*spread/2,sl,tp,units,t)
+        pos=(d,z.open+d*spread/2,sl,tp,units,t,sl)
         count+=1
         # Entry bar can hit protection too; stop-first conservative ordering.
         entry=pos[1]; low=z.low-d*spread/2; high=z.high-d*spread/2
