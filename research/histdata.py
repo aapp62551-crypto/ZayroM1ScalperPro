@@ -50,6 +50,7 @@ def validate(x, start, end):
         # A provider duplicate with different prices would make fill ordering
         # ambiguous. Exact duplicate bars can safely be de-duplicated.
         if duplicates.groupby('time')[['open', 'high', 'low', 'close']].nunique().max().max() != 1:
+            print(duplicates.head(8).to_string(index=False), flush=True)
             raise RuntimeError('Conflicting bars share the same minute')
         print(f'Removing {int(x.time.duplicated().sum())} identical timestamp/price rows', flush=True)
         x = x.drop_duplicates('time')
