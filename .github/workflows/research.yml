@@ -20,6 +20,7 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy pandas
       - run: python -m py_compile research/*.py
+      - run: python -m unittest discover -s research -p 'test_*.py'
       - uses: actions/cache@v4
         with:
           path: research/cache
@@ -31,7 +32,9 @@ jobs:
           mkdir -p reports
           for spread in 0.2 0.8 1.2; do
             python -c "import pandas as p; x=p.read_csv('eurusd_bid.csv'); x[['open','high','low','close']]+=float('$spread')*0.00005; x.to_csv('mid.csv',index=False)"
-            python research/backtest.py mid.csv --spread-pips "$spread" --commission-rt 7 > "reports/spread-$spread.json"
+            args=()
+            if [[ "$spread" == 0.8 ]]; then args+=(--optimize); fi
+            python research/backtest.py mid.csv --spread-pips "$spread" --commission-rt 7 "${args[@]}" > "reports/spread-$spread.json"
           done
       - uses: actions/upload-artifact@v4
         if: always()
