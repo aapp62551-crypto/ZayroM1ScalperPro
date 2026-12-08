@@ -1,0 +1,60 @@
+name: V3 tick backtest
+on:
+  workflow_dispatch:
+    inputs:
+      spread:
+        description: 'Verified spread in pips'
+        required: true
+      commission:
+        description: 'Verified commission USD per million USD volume'
+        required: true
+      commission_rt:
+        description: 'Verified round trip commission per lot in account currency'
+        required: true
+permissions:
+  contents: read
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        balance: [20, 50, 100, 10000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build ZayroM1ScalperPro.csproj -c Release
+      - name: Run historical simulation only
+        env:
+          CTID: ${{ secrets.CTRADER_DEMO_CTID }}
+          PASSWORD: ${{ secrets.CTRADER_DEMO_PASSWORD }}
+          ACCOUNT: ${{ secrets.CTRADER_DEMO_ACCOUNT }}
+          SPREAD: ${{ inputs.spread }}
+          COMMISSION: ${{ inputs.commission }}
+          COMMISSION_RT: ${{ inputs.commission_rt }}
+          BALANCE: ${{ matrix.balance }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CTID" && test -n "$PASSWORD" && test -n "$ACCOUNT"
+          for v in "$SPREAD" "$COMMISSION" "$COMMISSION_RT"; do
+            [[ "$v" =~ ^[0-9]+([.][0-9]+)?$ ]] || exit 1
+          done
+          mkdir -p reports
+          algo=$(find bin/Release -name '*.algo' -print -quit)
+          test -n "$algo"
+          cp "$algo" reports/bot.algo
+          pwdfile=$(mktemp)
+          trap 'rm -f "$pwdfile"' EXIT
+          chmod 600 "$pwdfile"
+          printf '%s' "$PASSWORD" > "$pwdfile"
+          docker run --rm -v "$PWD/reports:/work" -v "$pwdfile:/run/ctrader.pwd:ro" ghcr.io/spotware/ctrader-console:latest backtest /work/bot.algo --ctid="$CTID" --pwd-file=/run/ctrader.pwd --account="$ACCOUNT" --symbol=EURUSD --period=m1 --start="01/12/2025" --end="01/12/2026" --data-mode=ticks --balance="$BALANCE" --commission="$COMMISSION" --commission-type=UsdPerMillionUsdVolume --spread="$SPREAD" --report=/work/report.html --report-json=/work/report.json --DryRun=false --AllowLive=false --CostsVerified=true --ReferenceEquity="$BALANCE" --Symbols_=EURUSD --CommissionPerLotRT="$COMMISSION_RT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backtest-${{ matrix.balance }}
+          path: reports/report.*
+          if-no-files-found: warn
