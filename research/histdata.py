@@ -45,10 +45,13 @@ def parse_archive(data):
 
 def validate(x, start, end):
     x = x[(x.time >= start) & (x.time < end)].sort_values('time')
-    if (x.empty or x.time.duplicated().any() or
-        not ((x.high >= x[['open', 'close']].max(axis=1)) &
+    valid = ((x.high >= x[['open', 'close']].max(axis=1)) &
              (x.low <= x[['open', 'close']].min(axis=1)) &
-             (x[['open', 'high', 'low', 'close']] > 0).all(axis=1)).all()):
+             (x[['open', 'high', 'low', 'close']] > 0).all(axis=1))
+    print(f'Quality: bars={len(x)} duplicate={x.time.duplicated().sum()} invalid={int((~valid).sum())}', flush=True)
+    if (~valid).any(): print(x.loc[~valid].head(3).to_string(index=False), flush=True)
+    if (x.empty or x.time.duplicated().any() or
+        not valid.all()):
         raise RuntimeError('Missing, duplicate or invalid OHLC records')
     if (end - start).days >= 365 and (len(x) < 300000 or
         x.time.min() > start + pd.Timedelta(days=4) or
