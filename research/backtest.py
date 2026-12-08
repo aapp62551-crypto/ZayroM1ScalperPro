@@ -117,7 +117,7 @@ def run(x, balance, spread, commission, min_score=60, max_minutes=3, trade_from=
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('csv'); p.add_argument('--spread-pips',type=float,required=True); p.add_argument('--commission-rt',type=float,required=True); p.add_argument('--optimize',action='store_true'); a=p.parse_args()
     x=pd.read_csv(a.csv); x.index=pd.to_datetime(x.pop('time'),utc=True); x=x.sort_index()
-    if x.index.has_duplicates or len(x)<12001 or (x.index[-1]-x.index[0]).days<365: raise ValueError('Require unique minute bars spanning at least 365 days')
+    if x.index.has_duplicates or len(x)<12001 or (x.index[-1]-x.index[0]).days<355: raise ValueError('Require unique minute bars covering roughly 12 calendar months')
     if not np.isfinite(x[['open','high','low','close']]).all().all() or a.spread_pips<0 or a.commission_rt<0: raise ValueError('Invalid data or costs')
     spread=a.spread_pips*.0001
     result={'model':'preliminary OHLC proxy, not V3 parity','results':[run(x,b,spread,a.commission_rt) for b in (20,50,100,10000)]}

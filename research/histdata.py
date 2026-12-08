@@ -47,11 +47,13 @@ def validate(x, start, end):
     x = x[(x.time >= start) & (x.time < end)].sort_values('time')
     duplicates = x[x.time.duplicated(keep=False)]
     if not duplicates.empty:
-        # A provider duplicate with different prices would make fill ordering
-        # ambiguous. Exact duplicate bars can safely be de-duplicated.
-        if duplicates.groupby('time')[['open', 'high', 'low', 'close']].nunique().max().max() != 1:
-            print(duplicates.head(8).to_string(index=False), flush=True)
-            raise RuntimeError('Conflicting bars share the same minute')
+        # Remove ALL contradictory minutes, without guessing which quote is
+        # genuine. The research report must disclose these excluded minutes.
+        conflicting = duplicates.groupby('time')[['open', 'high', 'low', 'close']].nunique().max(axis=1)
+        bad = conflicting[conflicting > 1].index
+        if len(bad):
+            print(f'EXCLUDED {len(bad)} conflicting provider minutes: {list(bad)}', flush=True)
+            x = x[~x.time.isin(bad)]
         print(f'Removing {int(x.time.duplicated().sum())} identical timestamp/price rows', flush=True)
         x = x.drop_duplicates('time')
     valid = ((x.high >= x[['open', 'close']].max(axis=1)) &
