@@ -29,6 +29,12 @@ def run(x, balance, spread, commission):
         f=h.ewm(span=a,adjust=False).mean(); s=h.ewm(span=b,adjust=False).mean()
         d=pd.Series(np.select([(h>f)&(f>s),(h<f)&(f<s)],[1,-1],default=0),index=h.index)
         x[freq]=d.reindex(x.index,method='ffill')
+    # Fractals become visible only after two subsequent bars close.
+    for col,op in [('high','gt'),('low','lt')]:
+        v=x[col]; mask=np.logical_and.reduce([getattr(v,op)(v.shift(k)) for k in (-2,-1,1,2)])
+        confirmed=v.where(mask).shift(2)
+        x[col+'_swing']=confirmed.ffill(limit=148)
+        x[col+'_prev']=confirmed.ffill().shift().where(confirmed.notna()).ffill(limit=148)
     cash=peak=balance; dd=0.; trades=[]; pos=None
     day=None; week=None; day_cash=week_cash=balance; count=0
     for i in range(12000,len(x)):
@@ -60,11 +66,22 @@ def run(x, balance, spread, commission):
         if (50<=q.rsi<=72 if d==1 else 28<=q.rsi<=50): score+=5
         if d*q['hist']>0 and d*(q['hist']-q.hist_prev)>0: score+=5
         score+=10 if q.adx>=23 else 5
-        # Structure and sweep weights deliberately absent, not renormalized.
+        sh,slw=q.high_swing,q.low_swing
+        trend=1 if sh>q.high_prev and slw>q.low_prev else -1 if sh<q.high_prev and slw<q.low_prev else 0
+        bosup=recent.close.max()>sh; bosdown=recent.close.min()<slw
+        if (d==1 and trend==1 and bosdown) or (d==-1 and trend==-1 and bosup): continue
+        if trend==d: score+=15
+        elif (d==1 and bosup) or (d==-1 and bosdown): score+=9.9
+        if (d==1 and q.low<slw<q.close) or (d==-1 and q.high>sh>q.close): score+=5
         if score<60: continue
         if q.high<=q.low or d*(q.close-q.open)<.4*(q.high-q.low) or d*(q.close-q.e9)<=0: continue
         if d*(z.open-q.e9)<=0 or d*(z.open-q.close)>.5*atr: continue
-        sl=max(1.2*atr,3*spread); cost=spread+commission/100000; tp=2*(sl+cost)+cost
+        sl=max(1.2*atr,3*spread)
+        entry=z.open+d*spread/2
+        if d==1 and np.isfinite(slw) and slw<entry: sl=max(sl,entry-slw+.2*atr)
+        if d==-1 and np.isfinite(sh) and sh>entry: sl=max(sl,sh-entry+.2*atr)
+        if sl>2.5*atr: continue
+        cost=spread+commission/100000; tp=2*(sl+cost)+cost
         if tp>6*atr or cost>.2*tp: continue
         units=min(100000,int(cash*.0025/(sl+cost)/1000)*1000)
         if units<1000: continue
