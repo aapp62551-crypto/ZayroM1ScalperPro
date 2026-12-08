@@ -5,7 +5,7 @@ import argparse, json
 import numpy as np
 import pandas as pd
 
-def run(x, balance, spread, commission):
+def run(x, balance, spread, commission, min_score=60, max_minutes=3, trade_from=None):
     x=x.copy()
     c=x.close
     for n in (9,21,50): x[f'e{n}']=c.ewm(span=n,adjust=False).mean()
@@ -38,7 +38,10 @@ def run(x, balance, spread, commission):
     cash=peak=balance; dd=0.; trades=[]; pos=None
     day=None; week=None; day_cash=week_cash=balance; count=0
     for i in range(12000,len(x)):
-        t=x.index[i]; z=x.iloc[i]; q=x.iloc[i-1]
+        t=x.index[i]
+        if trade_from is not None and t < trade_from: continue
+        if pos is None and not 7<=t.hour<20: continue
+        z=x.iloc[i]; q=x.iloc[i-1]
         if t.date()!=day: day=t.date(); day_cash=cash; count=0
         w=(t.isocalendar().year,t.isocalendar().week)
         if w!=week: week=w; week_cash=cash
@@ -53,8 +56,9 @@ def run(x, balance, spread, commission):
             low=z.low-d*spread/2; high=z.high-d*spread/2
             stop=low<=entry-sl if d==1 else high>=entry+sl
             target=high>=entry+tp if d==1 else low<=entry-tp
-            if stop or target or (t-start).total_seconds()>=180:
-                exitprice=(min(entry-sl,z.open-spread/2) if d==1 else max(entry+sl,z.open+spread/2)) if stop else entry+d*tp if target else z.open-d*spread/2
+            expired=(t-start).total_seconds()>=60*max_minutes
+            if expired or stop or target:
+                exitprice=z.open-d*spread/2 if expired else (min(entry-sl,z.open-spread/2) if d==1 else max(entry+sl,z.open+spread/2)) if stop else entry+d*tp if target else z.open-d*spread/2
                 pnl=d*(exitprice-entry)*units-commission*units/100000
                 cash+=pnl; trades.append(float(pnl)); pos=None
                 peak=max(peak,cash); dd=max(dd,(peak-cash)/peak)
@@ -79,7 +83,7 @@ def run(x, balance, spread, commission):
         if trend==d: score+=15
         elif (d==1 and bosup) or (d==-1 and bosdown): score+=9.9
         if (d==1 and q.low<slw<q.close) or (d==-1 and q.high>sh>q.close): score+=5
-        if score<60: continue
+        if score<min_score: continue
         if q.high<=q.low or d*(q.close-q.open)<.4*(q.high-q.low) or d*(q.close-q.e9)<=0: continue
         if d*(z.open-q.e9)<=0 or d*(z.open-q.close)>.5*atr: continue
         sl=max(1.2*atr,3*spread)
@@ -107,11 +111,25 @@ def run(x, balance, spread, commission):
         pnl=d*(x.close.iloc[-1]-d*spread/2-entry)*units-commission*units/100000
         cash+=pnl; trades.append(float(pnl)); dd=max(dd,(max(peak,cash)-cash)/max(peak,cash))
     wins=sum(v for v in trades if v>0); losses=-sum(v for v in trades if v<0)
-    return dict(initial=balance,final=cash,net=cash-balance,trades=len(trades),win_rate=sum(v>0 for v in trades)/len(trades) if trades else None,profit_factor=wins/losses if losses else None,closed_equity_drawdown=dd)
+    return dict(initial=balance,final=cash,net=cash-balance,expectancy=float(np.mean(trades)) if trades else None,min_score=min_score,max_minutes=max_minutes,trades=len(trades),win_rate=sum(v>0 for v in trades)/len(trades) if trades else None,profit_factor=wins/losses if losses else None,closed_equity_drawdown=dd)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('csv'); p.add_argument('--spread-pips',type=float,required=True); p.add_argument('--commission-rt',type=float,required=True); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('csv'); p.add_argument('--spread-pips',type=float,required=True); p.add_argument('--commission-rt',type=float,required=True); p.add_argument('--optimize',action='store_true'); a=p.parse_args()
     x=pd.read_csv(a.csv); x.index=pd.to_datetime(x.pop('time'),utc=True); x=x.sort_index()
     if x.index.has_duplicates or len(x)<12001 or (x.index[-1]-x.index[0]).days<365: raise ValueError('Require unique minute bars spanning at least 365 days')
     if not np.isfinite(x[['open','high','low','close']]).all().all() or a.spread_pips<0 or a.commission_rt<0: raise ValueError('Invalid data or costs')
-    print(json.dumps({'model':'preliminary OHLC proxy, not V3 parity','results':[run(x,b,a.spread_pips*.0001,a.commission_rt) for b in (20,50,100,10000)]},indent=2))
+    spread=a.spread_pips*.0001
+    result={'model':'preliminary OHLC proxy, not V3 parity','results':[run(x,b,spread,a.commission_rt) for b in (20,50,100,10000)]}
+    if a.optimize:
+        cut1=x.index[int(len(x)*.6)]; cut2=x.index[int(len(x)*.8)]
+        train=x.loc[x.index<cut1]; val=x.loc[x.index<cut2]
+        candidates=[run(train,10000,spread,a.commission_rt,score,minutes) for score in (60,70) for minutes in (3,5)]
+        viable=[v for v in candidates if v['trades']>=30]
+        result['train']=candidates
+        if viable:
+            best=max(viable,key=lambda v:v['net'])
+            args=(best['min_score'],best['max_minutes'])
+            result['validation']=run(val,10000,spread,a.commission_rt,*args,trade_from=cut1)
+            result['holdout']=run(x,10000,spread,a.commission_rt,*args,trade_from=cut2)
+        else: result['selection']='insufficient training trades'
+    print(json.dumps(result,indent=2,allow_nan=False))
