@@ -31,7 +31,7 @@ namespace cAlgo.Robots
         public int EndHourUtc { get; set; }
 
         // ---------------- Risque ----------------
-        [Parameter("Risque par trade (%)", Group = "Risque", DefaultValue = 0.5, MinValue = 0.01, MaxValue = 0.5, Step = 0.05)]
+        [Parameter("Risque par trade (%)", Group = "Risque", DefaultValue = 0.25, MinValue = 0.01, MaxValue = 0.5, Step = 0.05)]
         public double RiskPct { get; set; }
         [Parameter("Risque total ouvert max (%)", Group = "Risque", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 1.0, Step = 0.1)]
         public double MaxTotalRiskPct { get; set; }
@@ -49,9 +49,9 @@ namespace cAlgo.Robots
         public double MarginBuffer { get; set; }
 
         // ---------------- Signal ----------------
-        [Parameter("Score minimum (/100)", Group = "Signal", DefaultValue = 75, MinValue = 0, MaxValue = 100)]
+        [Parameter("Score minimum (/100)", Group = "Signal", DefaultValue = 60, MinValue = 0, MaxValue = 100)]
         public double MinScore { get; set; }
-        [Parameter("ADX minimum (filtre range)", Group = "Signal", DefaultValue = 20, MinValue = 0)]
+        [Parameter("ADX minimum (filtre range)", Group = "Signal", DefaultValue = 15, MinValue = 0)]
         public double MinAdx { get; set; }
         [Parameter("Poids tendance HTF (x3)", Group = "Signal", DefaultValue = 10)]
         public double WHtf { get; set; }
@@ -85,7 +85,7 @@ namespace cAlgo.Robots
         public double CommissionPerLotRT { get; set; }
         [Parameter("Slippage max (pips)", Group = "Exécution", DefaultValue = 1.5, MinValue = 0)]
         public double MaxSlippagePips { get; set; }
-        [Parameter("Délai min entre 2 tentatives/symbole (min)", Group = "Exécution", DefaultValue = 10, MinValue = 1)]
+        [Parameter("Délai min entre 2 tentatives/symbole (min)", Group = "Exécution", DefaultValue = 1, MinValue = 1)]
         public int CooldownMinutes { get; set; }
 
         // ---------------- Gestion position ----------------
@@ -96,11 +96,33 @@ namespace cAlgo.Robots
         [Parameter("Trailing (x ATR)", Group = "Position", DefaultValue = 1.0, MinValue = 0.3)]
         public double TrailAtrMult { get; set; }
 
+        [Parameter("Turbo (démo uniquement)", Group = "Turbo", DefaultValue = true)]
+        public bool Turbo { get; set; }
+        [Parameter("Quick Profit net (devise compte, 0 = off)", Group = "Turbo", DefaultValue = 0, MinValue = 0)]
+        public double QuickProfit { get; set; }
+        [Parameter("Durée max position (min, 0 = off)", Group = "Turbo", DefaultValue = 3, MinValue = 0)]
+        public int MaxTradeMinutes { get; set; }
+
+        private void ManageTurbo()
+        {
+            if (!Turbo || DryRun || Account.IsLive) return;
+            foreach (var p in Positions.Where(x => x.Label == Label && _scanner.Find(x.SymbolName) != null).ToList())
+            {
+                bool profit = QuickProfit > 0 && p.NetProfit >= QuickProfit;
+                bool expired = MaxTradeMinutes > 0 && (Server.Time - p.EntryTime).TotalMinutes >= MaxTradeMinutes;
+                if (!profit && !expired) continue;
+                var result = ClosePosition(p);
+                if (result.IsSuccessful) _log.Info("Turbo sortie " + p.SymbolName + (profit ? " QuickProfit" : " TimeExit"));
+                else _log.Error("Turbo fermeture refusée " + p.SymbolName + " : " + result.Error);
+            }
+        }
+
         private Settings _cfg; private Log _log; private MarketScanner _scanner; private SignalEngine _engine;
         private RiskManager _risk; private ExecutionManager _exec; private PositionManager _pm; private SafetyManager _safety;
 
         protected override void OnStart()
         {
+            if (Turbo && Account.IsLive) { Print("Turbo réservé au compte démo."); Stop(); return; }
             _cfg = new Settings
             {
                 DryRun = DryRun, AllowLive = AllowLive, EmergencyStop = EmergencyStop, Verbose = Verbose, Label = Label,
@@ -139,13 +161,15 @@ namespace cAlgo.Robots
                 if (_safety == null || _safety.Halted) return;
                 _safety.Tick();
                 if (_safety.Halted) return;
+                ManageTurbo();
                 _pm.Manage();
                 if (!_safety.CanTrade() || !InSession()) return;
 
                 var signals = new List<Signal>();
                 foreach (var c in _scanner.Contexts)
                 {
-                    if (!c.Ready || !_scanner.IsNewBar(c)) continue;
+                    if (!c.Ready || (!Turbo && !_scanner.IsNewBar(c))) continue;
+                    if (_exec.HasPosition(c.Name) || (Server.Time - c.LastTradeAttempt).TotalMinutes < CooldownMinutes) continue;
                     var sg = _engine.Evaluate(c);
                     if (sg != null) signals.Add(sg);
                 }
