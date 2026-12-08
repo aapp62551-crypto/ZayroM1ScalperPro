@@ -4,12 +4,15 @@ on:
     branches: [feature/professional-v3]
     paths: ['research/**', '.github/workflows/research.yml']
   workflow_dispatch:
+concurrency:
+  group: eurusd-research
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   research:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,6 +20,11 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy pandas
       - run: python -m py_compile research/*.py
+      - uses: actions/cache@v4
+        with:
+          path: research/cache
+          key: eurusd-m1-${{ github.run_id }}
+          restore-keys: eurusd-m1-
       - run: python research/download.py
       - name: Hypothetical cost sensitivity (not verified broker fees)
         run: |
