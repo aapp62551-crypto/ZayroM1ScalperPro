@@ -177,6 +177,21 @@ namespace cAlgo.Robots
             return h >= StartHourUtc || h < EndHourUtc;
         }
 
+        [Parameter("Perte hebdomadaire max (%)", Group = "V3", DefaultValue = 4.0, MinValue = 0.1, MaxValue = 5.0)]
+        public double WeeklyLossPct { get; set; }
+        [Parameter("Trades clôturés max/jour", Group = "V3", DefaultValue = 20, MinValue = 1)]
+        public int MaxDailyTrades { get; set; }
+        private bool ExtraRiskOk()
+        {
+            var day = Server.Time.Date;
+            var week = day.AddDays(-((7 + (int)day.DayOfWeek - (int)DayOfWeek.Monday) % 7));
+            var closed = History.Where(t => t.ClosingTime >= week).Sum(t => t.NetProfit);
+            var start = Account.Balance - closed;
+            var floating = Positions.Sum(p => p.NetProfit);
+            if (!double.IsFinite(start) || start <= 0 || !double.IsFinite(closed + floating) ||
+                closed + floating <= -start * WeeklyLossPct / 100.0) return false;
+            return History.Count(t => t.Label == Label && t.ClosingTime >= day) + Positions.Count(p => p.Label == Label) < MaxDailyTrades;
+        }
         private DateTime _lastScan = DateTime.MinValue;
         protected override void OnTick() { if (Turbo) OnTimer(); }
         protected override void OnTimer()
@@ -190,7 +205,7 @@ namespace cAlgo.Robots
                 if (_safety.Halted) return;
                 ManageTurbo();
                 _pm.Manage();
-                if (!_safety.CanTrade() || !InSession() || _news.Any(t => Math.Abs((Server.Time - t).TotalMinutes) <= NewsBuffer)) return;
+                if (!_safety.CanTrade() || !ExtraRiskOk() || !InSession() || _news.Any(t => Math.Abs((Server.Time - t).TotalMinutes) <= NewsBuffer)) return;
 
                 var signals = new List<Signal>();
                 foreach (var c in _scanner.Contexts)
@@ -202,7 +217,7 @@ namespace cAlgo.Robots
                 }
                 foreach (var sg in signals.OrderByDescending(x => x.Score))
                 {
-                    if (_exec.OwnPositionCount() >= MaxPositions) break;
+                    if (_exec.OwnPositionCount() >= MaxPositions || !ExtraRiskOk()) break;
                     var c = sg.Ctx;
                     if (_exec.HasPosition(c.Name)) continue;
                     if (History.Any(t => t.Label == Label && t.SymbolName == c.Name && t.ClosingTime >= c.M1.OpenTimes.LastValue)) continue;
