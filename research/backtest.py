@@ -12,6 +12,18 @@ def run(x, balance, spread, commission):
     tr=pd.concat([x.high-x.low,(x.high-c.shift()).abs(),(x.low-c.shift()).abs()],axis=1).max(axis=1)
     x['atr']=tr.ewm(span=14,adjust=False).mean()
     x['base']=x.atr.shift().rolling(30).mean()
+    delta=c.diff()
+    gain=delta.clip(lower=0).ewm(alpha=1/14,adjust=False).mean()
+    loss=(-delta.clip(upper=0)).ewm(alpha=1/14,adjust=False).mean()
+    x['rsi']=100-100/(1+gain/loss.replace(0,np.nan))
+    macd=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+    x['hist']=macd-macd.ewm(span=9,adjust=False).mean()
+    x['hist_prev']=x['hist'].shift()
+    up=x.high.diff(); down=-x.low.diff()
+    smooth=tr.ewm(alpha=1/14,adjust=False).mean()
+    plus=100*up.where((up>down)&(up>0),0).ewm(alpha=1/14,adjust=False).mean()/smooth
+    minus=100*down.where((down>up)&(down>0),0).ewm(alpha=1/14,adjust=False).mean()/smooth
+    x['adx']=(100*(plus-minus).abs()/(plus+minus).replace(0,np.nan)).ewm(alpha=1/14,adjust=False).mean()
     for freq,a,b in [('5min',21,50),('15min',21,50),('1h',50,200)]:
         h=c.resample(freq,label='right',closed='left').last().dropna()
         f=h.ewm(span=a,adjust=False).mean(); s=h.ewm(span=b,adjust=False).mean()
@@ -39,9 +51,17 @@ def run(x, balance, spread, commission):
         if cash<=balance*.95 or dd>=.05 or cash<=day_cash*.98 or cash<=week_cash*.96 or count>=20 or not 7<=t.hour<20: continue
         atr=q.atr
         if not np.isfinite(atr) or not .4*q.base<=atr<=2.5*q.base or spread>.15*atr: continue
-        if abs(q.e21-q.e50)<.15*atr: continue
+        if not np.isfinite(q.adx) or q.adx<15 or abs(q.e21-q.e50)<.15*atr: continue
         d=1 if q.e9>q.e21>q.e50 else -1 if q.e9<q.e21<q.e50 else 0
-        if not d or z['15min']==-d or z['5min']!=d or z['1h']!=d: continue
+        if not d or z['15min']==-d: continue
+        score=15+sum(10 for tf in ('5min','15min','1h') if z[tf]==d)
+        recent=x.iloc[i-6:i]
+        if ((recent.low<=recent.e21+.25*atr).any() if d==1 else (recent.high>=recent.e21-.25*atr).any()): score+=15
+        if (50<=q.rsi<=72 if d==1 else 28<=q.rsi<=50): score+=5
+        if d*q['hist']>0 and d*(q['hist']-q.hist_prev)>0: score+=5
+        score+=10 if q.adx>=23 else 5
+        # Structure and sweep weights deliberately absent, not renormalized.
+        if score<60: continue
         if q.high<=q.low or d*(q.close-q.open)<.4*(q.high-q.low) or d*(q.close-q.e9)<=0: continue
         if d*(z.open-q.e9)<=0 or d*(z.open-q.close)>.5*atr: continue
         sl=max(1.2*atr,3*spread); cost=spread+commission/100000; tp=2*(sl+cost)+cost
