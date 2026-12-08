@@ -1,0 +1,32 @@
+name: Build ZayroM1ScalperPro.algo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore ZayroM1ScalperPro.csproj
+
+      - name: Build
+        run: dotnet build ZayroM1ScalperPro.csproj -c Release
+
+      - name: Upload robot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZayroM1ScalperPro
+          path: '**/*.algo'
+          if-no-files-found: error
