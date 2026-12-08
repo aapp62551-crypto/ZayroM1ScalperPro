@@ -15,6 +15,7 @@ namespace cAlgo.Robots
 
         public bool Open(Signal sg, double volume, double riskMoney)
         {
+            if (_r.Account.IsLive && !_s.AllowLive && !_s.DryRun) return false;
             var c = sg.Ctx; var sym = c.Symbol;
             c.LastTradeAttempt = _r.Server.Time;
             if (HasPosition(sym.Name)) return false;                      // pas de doublon
