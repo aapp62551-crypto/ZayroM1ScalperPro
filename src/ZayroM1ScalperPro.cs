@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using cAlgo.API;
+
+namespace cAlgo.Robots
+{
+    [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.None)]
+    public class ZayroM1ScalperPro : Robot
+    {
+        // ---------------- Sécurité ----------------
+        [Parameter("DryRun (signaux loggés, AUCUN ordre)", Group = "Sécurité", DefaultValue = true)]
+        public bool DryRun { get; set; }
+        [Parameter("AllowLiveTrading (compte réel)", Group = "Sécurité", DefaultValue = false)]
+        public bool AllowLive { get; set; }
+        [Parameter("Emergency Stop (ferme tout et arrête)", Group = "Sécurité", DefaultValue = false)]
+        public bool EmergencyStop { get; set; }
+        [Parameter("Logs détaillés", Group = "Sécurité", DefaultValue = false)]
+        public bool Verbose { get; set; }
+        [Parameter("Label des ordres", Group = "Sécurité", DefaultValue = "ZAYRO")]
+        public string Label { get; set; }
+
+        // ---------------- Instruments ----------------
+        [Parameter("Symboles (noms exacts du broker)", Group = "Instruments", DefaultValue = "EURUSD,GBPUSD,USDJPY,XAUUSD,BTCUSD,ETHUSD,US30,US500,NAS100")]
+        public string Symbols_ { get; set; }
+        [Parameter("Groupes corrélés (1 position max / groupe)", Group = "Instruments", DefaultValue = "EURUSD,GBPUSD;USDJPY;XAUUSD;BTCUSD,ETHUSD;US30,US500,NAS100")]
+        public string CorrelationGroups { get; set; }
+        [Parameter("Heure début UTC", Group = "Instruments", DefaultValue = 7, MinValue = 0, MaxValue = 24)]
+        public int StartHourUtc { get; set; }
+        [Parameter("Heure fin UTC", Group = "Instruments", DefaultValue = 20, MinValue = 0, MaxValue = 24)]
+        public int EndHourUtc { get; set; }
+
+        // ---------------- Risque ----------------
+        [Parameter("Risque par trade (%)", Group = "Risque", DefaultValue = 0.5, MinValue = 0.01, MaxValue = 0.5, Step = 0.05)]
+        public double RiskPct { get; set; }
+        [Parameter("Risque total ouvert max (%)", Group = "Risque", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 1.0, Step = 0.1)]
+        public double MaxTotalRiskPct { get; set; }
+        [Parameter("Perte journalière max (%)", Group = "Risque", DefaultValue = 2.0, MinValue = 0.1, MaxValue = 2.0, Step = 0.1)]
+        public double MaxDailyLossPct { get; set; }
+        [Parameter("Drawdown global max (%)", Group = "Risque", DefaultValue = 5.0, MinValue = 0.5, MaxValue = 5.0, Step = 0.5)]
+        public double MaxDrawdownPct { get; set; }
+        [Parameter("Equity de référence (0 = equity au démarrage)", Group = "Risque", DefaultValue = 0, MinValue = 0)]
+        public double ReferenceEquity { get; set; }
+        [Parameter("Positions simultanées max", Group = "Risque", DefaultValue = 2, MinValue = 1, MaxValue = 2)]
+        public int MaxPositions { get; set; }
+        [Parameter("Pertes consécutives avant arrêt du jour", Group = "Risque", DefaultValue = 3, MinValue = 1, MaxValue = 3)]
+        public int MaxConsecLosses { get; set; }
+        [Parameter("Marge libre >= x * marge requise", Group = "Risque", DefaultValue = 2.0, MinValue = 1.0)]
+        public double MarginBuffer { get; set; }
+
+        // ---------------- Signal ----------------
+        [Parameter("Score minimum (/100)", Group = "Signal", DefaultValue = 75, MinValue = 0, MaxValue = 100)]
+        public double MinScore { get; set; }
+        [Parameter("ADX minimum (filtre range)", Group = "Signal", DefaultValue = 20, MinValue = 0)]
+        public double MinAdx { get; set; }
+        [Parameter("Poids tendance HTF (x3)", Group = "Signal", DefaultValue = 10)]
+        public double WHtf { get; set; }
+        [Parameter("Poids alignement EMA", Group = "Signal", DefaultValue = 15)]
+        public double WStack { get; set; }
+        [Parameter("Poids structure (HH/HL/BOS)", Group = "Signal", DefaultValue = 15)]
+        public double WStruct { get; set; }
+        [Parameter("Poids pullback", Group = "Signal", DefaultValue = 15)]
+        public double WPull { get; set; }
+        [Parameter("Poids faux breakout", Group = "Signal", DefaultValue = 5)]
+        public double WSweep { get; set; }
+        [Parameter("Poids momentum RSI/MACD", Group = "Signal", DefaultValue = 10)]
+        public double WMom { get; set; }
+        [Parameter("Poids ADX", Group = "Signal", DefaultValue = 10)]
+        public double WAdx { get; set; }
+
+        // ---------------- Exécution ----------------
+        [Parameter("Spread max (% de l'ATR M1)", Group = "Exécution", DefaultValue = 15, MinValue = 1)]
+        public double MaxSpreadAtrPct { get; set; }
+        [Parameter("SL = x * ATR (minimum)", Group = "Exécution", DefaultValue = 1.2, MinValue = 0.3)]
+        public double AtrSlMult { get; set; }
+        [Parameter("SL max (x ATR)", Group = "Exécution", DefaultValue = 2.5, MinValue = 0.5)]
+        public double MaxSlAtr { get; set; }
+        [Parameter("RR net minimum", Group = "Exécution", DefaultValue = 2.0, MinValue = 2.0)]
+        public double MinRR { get; set; }
+        [Parameter("TP max (x ATR)", Group = "Exécution", DefaultValue = 6, MinValue = 1)]
+        public double MaxTpAtr { get; set; }
+        [Parameter("Coûts max (% du TP)", Group = "Exécution", DefaultValue = 20, MinValue = 1)]
+        public double MaxCostTpPct { get; set; }
+        [Parameter("Commission aller-retour par lot (devise compte)", Group = "Exécution", DefaultValue = 0, MinValue = 0)]
+        public double CommissionPerLotRT { get; set; }
+        [Parameter("Slippage max (pips)", Group = "Exécution", DefaultValue = 1.5, MinValue = 0)]
+        public double MaxSlippagePips { get; set; }
+        [Parameter("Délai min entre 2 tentatives/symbole (min)", Group = "Exécution", DefaultValue = 10, MinValue = 1)]
+        public int CooldownMinutes { get; set; }
+
+        // ---------------- Gestion position ----------------
+        [Parameter("Break-even à (x R)", Group = "Position", DefaultValue = 1.0, MinValue = 0.2)]
+        public double BeAtRR { get; set; }
+        [Parameter("Début trailing à (x R)", Group = "Position", DefaultValue = 1.5, MinValue = 0.5)]
+        public double TrailStartRR { get; set; }
+        [Parameter("Trailing (x ATR)", Group = "Position", DefaultValue = 1.0, MinValue = 0.3)]
+        public double TrailAtrMult { get; set; }
+
+        private Settings _cfg; private Log _log; private MarketScanner _scanner; private SignalEngine _engine;
+        private RiskManager _risk; private ExecutionManager _exec; private PositionManager _pm; private SafetyManager _safety;
+
+        protected override void OnStart()
+        {
+            _cfg = new Settings
+            {
+                DryRun = DryRun, AllowLive = AllowLive, EmergencyStop = EmergencyStop, Verbose = Verbose, Label = Label,
+                Symbols = Symbols_, CorrelationGroups = CorrelationGroups, StartHourUtc = StartHourUtc, EndHourUtc = EndHourUtc,
+                RiskPct = RiskPct, MaxTotalRiskPct = MaxTotalRiskPct, MaxDailyLossPct = MaxDailyLossPct, MaxDrawdownPct = MaxDrawdownPct,
+                ReferenceEquity = ReferenceEquity, MaxPositions = MaxPositions, MaxConsecLosses = MaxConsecLosses, MarginBuffer = MarginBuffer,
+                MinScore = MinScore, MinAdx = MinAdx, WHtf = WHtf, WStack = WStack, WStruct = WStruct, WPull = WPull, WSweep = WSweep, WMom = WMom, WAdx = WAdx,
+                MaxSpreadAtrPct = MaxSpreadAtrPct, AtrSlMult = AtrSlMult, MaxSlAtr = MaxSlAtr, MinRR = MinRR, MaxTpAtr = MaxTpAtr,
+                MaxCostTpPct = MaxCostTpPct, CommissionPerLotRT = CommissionPerLotRT, MaxSlippagePips = MaxSlippagePips, CooldownMinutes = CooldownMinutes,
+                BeAtRR = BeAtRR, TrailStartRR = TrailStartRR, TrailAtrMult = TrailAtrMult
+            };
+            _log = new Log(this, Verbose);
+            _log.Info("Démarrage Zayro M1 Scalper Pro | DryRun=" + DryRun + " | Live=" + Account.IsLive);
+            _scanner = new MarketScanner(this, _cfg, _log);
+            if (_scanner.Contexts.Count == 0) { _log.Error("Aucun symbole valide."); Stop(); return; }
+            _engine = new SignalEngine(_cfg, _log);
+            _risk = new RiskManager(this, _cfg, _log);
+            _exec = new ExecutionManager(this, _cfg, _log);
+            _pm = new PositionManager(this, _cfg, _log, _scanner);
+            _safety = new SafetyManager(this, _cfg, _log, _risk);
+            if (!_safety.Startup()) return;
+            Timer.Start(TimeSpan.FromSeconds(1));
+        }
+
+        private bool InSession()
+        {
+            int h = Server.Time.Hour;
+            if (StartHourUtc <= EndHourUtc) return h >= StartHourUtc && h < EndHourUtc;
+            return h >= StartHourUtc || h < EndHourUtc;
+        }
+
+        protected override void OnTimer()
+        {
+            try
+            {
+                if (_safety == null || _safety.Halted) return;
+                _safety.Tick();
+                if (_safety.Halted) return;
+                _pm.Manage();
+                if (!_safety.CanTrade() || !InSession()) return;
+
+                var signals = new List<Signal>();
+                foreach (var c in _scanner.Contexts)
+                {
+                    if (!c.Ready || !_scanner.IsNewBar(c)) continue;
+                    var sg = _engine.Evaluate(c);
+                    if (sg != null) signals.Add(sg);
+                }
+                foreach (var sg in signals.OrderByDescending(x => x.Score))
+                {
+                    if (_exec.OwnPositionCount() >= MaxPositions) break;
+                    var c = sg.Ctx;
+                    if (_exec.HasPosition(c.Name)) continue;
+                    if ((Server.Time - c.LastTradeAttempt).TotalMinutes < CooldownMinutes) continue;
+                    if (!_risk.CorrelationOk(c.Name)) { _log.Debug(c.Name + " bloqué: corrélation"); continue; }
+                    double riskMoney;
+                    string reason;
+                    double vol = _risk.ComputeVolume(sg, out riskMoney, out reason);
+                    if (vol <= 0) { _log.Info(c.Name + " signal ignoré : " + reason); continue; }
+                    _exec.Open(sg, vol, riskMoney);
+                }
+            }
+            catch (Exception ex) { _log.Error("OnTimer: " + ex.Message); }
+        }
+
+        protected override void OnStop() { if (_log != null) _log.Info("Robot arrêté."); }
+    }
+}

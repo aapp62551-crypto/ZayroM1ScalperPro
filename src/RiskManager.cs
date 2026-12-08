@@ -1,0 +1,102 @@
+using System;
+using System.Linq;
+using cAlgo.API;
+
+namespace cAlgo.Robots
+{
+    /// <summary>
+    /// Calcul du volume et budgets de risque. Tout est recalculé depuis l'historique du compte
+    /// (sans état en mémoire) pour résister aux redémarrages cloud.
+    /// </summary>
+    public class RiskManager
+    {
+        private readonly Robot _r; private readonly Settings _s; private readonly Log _log;
+        private double _peak;
+
+        public RiskManager(Robot r, Settings s, Log log)
+        {
+            _r = r; _s = s; _log = log;
+            _peak = s.ReferenceEquity > 0 ? s.ReferenceEquity : r.Account.Equity;
+        }
+
+        public void UpdatePeak() { _peak = Math.Max(_peak, _r.Account.Equity); }
+
+        public double DayClosedPnL()
+        {
+            DateTime day = _r.Server.Time.Date; double sum = 0;
+            foreach (var t in _r.History) if (t.ClosingTime.Date == day) sum += t.NetProfit;
+            return sum;
+        }
+        public double Floating() { double f = 0; foreach (var p in _r.Positions) f += p.NetProfit; return f; }
+        public double DailyPnL() { return DayClosedPnL() + Floating(); }
+        public double DayStartBalance() { return _r.Account.Balance - DayClosedPnL(); }
+
+        /// <summary>Marge restante avant la perte journalière max (pertes flottantes incluses).</summary>
+        public double DailyLossRemaining()
+        {
+            return DayStartBalance() * _s.MaxDailyLossPct / 100.0 + Math.Min(0, DailyPnL());
+        }
+        public double DrawdownRemaining()
+        {
+            return _peak * _s.MaxDrawdownPct / 100.0 - (_peak - _r.Account.Equity);
+        }
+
+        public int ConsecLossesToday()
+        {
+            DateTime day = _r.Server.Time.Date;
+            var trades = _r.History.Where(t => t.Label == _s.Label && t.ClosingTime.Date == day)
+                                   .OrderByDescending(t => t.ClosingTime);
+            int n = 0;
+            foreach (var t in trades) { if (t.NetProfit < 0) n++; else break; }
+            return n;
+        }
+
+        public double OpenRisk()
+        {
+            double risk = 0;
+            foreach (var p in _r.Positions.Where(x => x.Label == _s.Label))
+            {
+                var sym = _r.Symbols.GetSymbol(p.SymbolName);
+                if (!p.StopLoss.HasValue) continue;
+                double lossDist = p.TradeType == TradeType.Buy ? p.EntryPrice - p.StopLoss.Value : p.StopLoss.Value - p.EntryPrice;
+                if (lossDist > 0) risk += lossDist * p.VolumeInUnits * (sym.PipValue / sym.PipSize);
+            }
+            return risk;
+        }
+
+        public bool CorrelationOk(string symbol)
+        {
+            foreach (var grp in _s.CorrelationGroups.Split(';'))
+            {
+                var names = grp.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+                if (!names.Contains(symbol)) continue;
+                foreach (var p in _r.Positions.Where(x => x.Label == _s.Label))
+                    if (names.Contains(p.SymbolName)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Retourne le volume en unités (0 = refus). Ne dépasse jamais le risque autorisé.</summary>
+        public double ComputeVolume(Signal sg, out double riskMoney, out string reason)
+        {
+            reason = ""; double eq = _r.Account.Equity;
+            riskMoney = eq * _s.RiskPct / 100.0;
+            double rem = Math.Min(DailyLossRemaining(), DrawdownRemaining());
+            if (riskMoney > rem) { reason = "budget perte jour/drawdown insuffisant"; return 0; }
+            if (OpenRisk() + riskMoney > eq * _s.MaxTotalRiskPct / 100.0) { reason = "risque total ouvert dépassé"; return 0; }
+
+            var sym = sg.Ctx.Symbol;
+            double valuePerUnitPerPrice = sym.PipValue / sym.PipSize;
+            double lossPerUnit = (sg.SlDist + sg.CostPrice) * valuePerUnitPerPrice;
+            if (lossPerUnit <= 0) { reason = "perte unitaire invalide"; return 0; }
+
+            double units = sym.NormalizeVolumeInUnits(riskMoney / lossPerUnit, RoundingMode.Down);
+            if (units < sym.VolumeInUnitsMin) { reason = "volume minimum du broker > risque autorisé (aucun dépassement toléré)"; return 0; }
+            if (units > sym.VolumeInUnitsMax) units = sym.VolumeInUnitsMax;
+
+            double margin = sym.GetEstimatedMargin(sg.Type, units);
+            if (margin * _s.MarginBuffer > _r.Account.FreeMargin) { reason = "marge libre insuffisante"; return 0; }
+            return units;
+        }
+    }
+}
