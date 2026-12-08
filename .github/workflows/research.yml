@@ -1,8 +1,5 @@
 name: Independent research proxy
 on:
-  push:
-    branches: [feature/professional-v3]
-    paths: ['research/**', '.github/workflows/research.yml']
   workflow_dispatch:
 concurrency:
   group: eurusd-research

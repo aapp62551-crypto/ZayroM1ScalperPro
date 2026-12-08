@@ -53,12 +53,13 @@ def run(x, balance, spread, commission, min_score=60, max_minutes=3, trade_from=
             if progress>=1: sl=min(sl,-spread)
             if progress>=1.5: sl=min(sl,d*(entry-mark)+q.atr)
             # Conservative stop first if both touched; bid/ask approximation.
-            low=z.low-d*spread/2; high=z.high-d*spread/2
+            low=z.low-spread/2 if d==1 else z.low+spread/2
+            high=z.high-spread/2 if d==1 else z.high+spread/2
             stop=low<=entry-sl if d==1 else high>=entry+sl
             target=high>=entry+tp if d==1 else low<=entry-tp
             expired=(t-start).total_seconds()>=60*max_minutes
             if expired or stop or target:
-                exitprice=z.open-d*spread/2 if expired else (min(entry-sl,z.open-spread/2) if d==1 else max(entry+sl,z.open+spread/2)) if stop else entry+d*tp if target else z.open-d*spread/2
+                exitprice=(min(entry-sl,z.open-spread/2) if d==1 else max(entry+sl,z.open+spread/2)) if stop else entry+d*tp if target else z.open-d*spread/2
                 pnl=d*(exitprice-entry)*units-commission*units/100000
                 cash+=pnl; trades.append(float(pnl)); pos=None
                 peak=max(peak,cash); dd=max(dd,(peak-cash)/peak)
@@ -98,7 +99,7 @@ def run(x, balance, spread, commission, min_score=60, max_minutes=3, trade_from=
         pos=(d,z.open+d*spread/2,sl,tp,units,t,sl)
         count+=1
         # Entry bar can hit protection too; stop-first conservative ordering.
-        entry=pos[1]; low=z.low-d*spread/2; high=z.high-d*spread/2
+        entry=pos[1]; low=z.low-spread/2 if d==1 else z.low+spread/2; high=z.high-spread/2 if d==1 else z.high+spread/2
         stop=low<=entry-sl if d==1 else high>=entry+sl
         target=high>=entry+tp if d==1 else low<=entry-tp
         if stop or target:
@@ -107,7 +108,7 @@ def run(x, balance, spread, commission, min_score=60, max_minutes=3, trade_from=
             peak=max(peak,cash); dd=max(dd,(peak-cash)/peak)
     # Mark any remaining position at final available close.
     if pos:
-        d,entry,sl,tp,units,start=pos
+        d,entry,sl,tp,units,start,initial_sl=pos
         pnl=d*(x.close.iloc[-1]-d*spread/2-entry)*units-commission*units/100000
         cash+=pnl; trades.append(float(pnl)); dd=max(dd,(max(peak,cash)-cash)/max(peak,cash))
     wins=sum(v for v in trades if v>0); losses=-sum(v for v in trades if v<0)

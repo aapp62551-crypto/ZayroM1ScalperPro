@@ -5,8 +5,8 @@ using cAlgo.API;
 namespace cAlgo.Robots
 {
     /// <summary>
-    /// Calcul du volume et budgets de risque. Tout est recalculé depuis l'historique du compte
-    /// (sans état en mémoire) pour résister aux redémarrages cloud.
+    /// Calcul du volume et budgets de risque. Le maximum des soldes clôturés
+    /// est reconstruit depuis l'historique au redémarrage Cloud.
     /// </summary>
     public class RiskManager
     {
@@ -16,10 +16,22 @@ namespace cAlgo.Robots
         public RiskManager(Robot r, Settings s, Log log)
         {
             _r = r; _s = s; _log = log;
-            _peak = s.ReferenceEquity > 0 ? s.ReferenceEquity : r.Account.Equity;
+            _peak = Math.Max(s.ReferenceEquity, r.Account.Equity);
+            // Remonter les clôtures depuis le solde présent. Les pics flottants
+            // entre clôtures ne sont pas récupérables après un redémarrage Cloud.
+            double balance = r.Account.Balance;
+            foreach (var trade in r.History.OrderByDescending(t => t.ClosingTime))
+            {
+                if (double.IsFinite(balance)) _peak = Math.Max(_peak, balance);
+                balance -= trade.NetProfit;
+            }
+            if (double.IsFinite(balance)) _peak = Math.Max(_peak, balance);
         }
 
-        public void UpdatePeak() { _peak = Math.Max(_peak, _r.Account.Equity); }
+        public void UpdatePeak()
+        {
+            if (double.IsFinite(_r.Account.Equity)) _peak = Math.Max(_peak, _r.Account.Equity);
+        }
 
         public double DayClosedPnL()
         {

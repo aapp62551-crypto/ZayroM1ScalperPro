@@ -28,7 +28,7 @@ namespace cAlgo.Robots
 
         public void Manage()
         {
-            if (_s.DryRun || (_r.Account.IsLive && !_s.AllowLive)) return;
+            if (_s.DryRun || _r.Account.IsLive) return;
             foreach (var p in _r.Positions.Where(x => x.Label == _s.Label).ToList())
             {
                 var c = _sc.Find(p.SymbolName); if (c == null || !c.Ready) continue;
