@@ -18,8 +18,12 @@ def run(x, balance, spread, commission):
         d=pd.Series(np.select([(h>f)&(f>s),(h<f)&(f<s)],[1,-1],default=0),index=h.index)
         x[freq]=d.reindex(x.index,method='ffill')
     cash=peak=balance; dd=0.; trades=[]; pos=None
+    day=None; week=None; day_cash=week_cash=balance; count=0
     for i in range(12000,len(x)):
         t=x.index[i]; z=x.iloc[i]; q=x.iloc[i-1]
+        if t.date()!=day: day=t.date(); day_cash=cash; count=0
+        w=(t.isocalendar().year,t.isocalendar().week)
+        if w!=week: week=w; week_cash=cash
         if pos:
             d,entry,sl,tp,units,start=pos
             # Conservative stop first if both touched; bid/ask approximation.
@@ -32,7 +36,7 @@ def run(x, balance, spread, commission):
                 cash+=pnl; trades.append(float(pnl)); pos=None
                 peak=max(peak,cash); dd=max(dd,(peak-cash)/peak)
             continue
-        if cash<=balance*.95 or dd>=.05 or not 7<=t.hour<20: continue
+        if cash<=balance*.95 or dd>=.05 or cash<=day_cash*.98 or cash<=week_cash*.96 or count>=20 or not 7<=t.hour<20: continue
         atr=q.atr
         if not np.isfinite(atr) or not .4*q.base<=atr<=2.5*q.base or spread>.15*atr: continue
         if abs(q.e21-q.e50)<.15*atr: continue
@@ -45,6 +49,15 @@ def run(x, balance, spread, commission):
         units=min(100000,int(cash*.0025/(sl+cost)/1000)*1000)
         if units<1000: continue
         pos=(d,z.open+d*spread/2,sl,tp,units,t)
+        count+=1
+        # Entry bar can hit protection too; stop-first conservative ordering.
+        entry=pos[1]; low=z.low-d*spread/2; high=z.high-d*spread/2
+        stop=low<=entry-sl if d==1 else high>=entry+sl
+        target=high>=entry+tp if d==1 else low<=entry-tp
+        if stop or target:
+            pnl=(-sl if stop else tp)*units-commission*units/100000
+            cash+=pnl; trades.append(float(pnl)); pos=None
+            peak=max(peak,cash); dd=max(dd,(peak-cash)/peak)
     # Mark any remaining position at final available close.
     if pos:
         d,entry,sl,tp,units,start=pos
