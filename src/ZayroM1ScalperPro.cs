@@ -109,10 +109,15 @@ namespace cAlgo.Robots
             foreach (var p in Positions.Where(x => x.Label == Label && _scanner.Find(x.SymbolName) != null).ToList())
             {
                 bool profit = QuickProfit > 0 && p.NetProfit >= QuickProfit;
+                profit |= QuickProfitPct > 0 && p.NetProfit >= ReferenceEquity * QuickProfitPct / 100.0;
+                var ctx = _scanner.Find(p.SymbolName);
+                bool reversed = ExitOnReversal && ctx.Ready && (p.TradeType == TradeType.Buy
+                    ? ctx.E9.Result.Last(1) < ctx.E21.Result.Last(1)
+                    : ctx.E9.Result.Last(1) > ctx.E21.Result.Last(1));
                 bool expired = MaxTradeMinutes > 0 && (Server.Time - p.EntryTime).TotalMinutes >= MaxTradeMinutes;
-                if (!profit && !expired) continue;
+                if (!profit && !expired && !reversed) continue;
                 var result = ClosePosition(p);
-                if (result.IsSuccessful) _log.Info("Turbo sortie " + p.SymbolName + (profit ? " QuickProfit" : " TimeExit"));
+                if (result.IsSuccessful) _log.Info("Turbo sortie " + p.SymbolName + (profit ? " QuickProfit" : reversed ? " ReversalExit" : " TimeExit"));
                 else _log.Error("Turbo fermeture refusée " + p.SymbolName + " : " + result.Error);
             }
         }
@@ -192,6 +197,10 @@ namespace cAlgo.Robots
                 closed + floating <= -start * WeeklyLossPct / 100.0) return false;
             return History.Count(t => t.Label == Label && t.ClosingTime >= day) + Positions.Count(p => p.Label == Label) < MaxDailyTrades;
         }
+        [Parameter("Quick Profit (% equity, 0 = off)", Group = "Turbo", DefaultValue = 0, MinValue = 0)]
+        public double QuickProfitPct { get; set; }
+        [Parameter("Sortie inversion EMA (expérimental)", Group = "Turbo", DefaultValue = false)]
+        public bool ExitOnReversal { get; set; }
         private DateTime _lastScan = DateTime.MinValue;
         protected override void OnTick() { if (Turbo) OnTimer(); }
         protected override void OnTimer()
