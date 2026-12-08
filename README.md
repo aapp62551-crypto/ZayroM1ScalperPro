@@ -13,4 +13,6 @@ GitHub Actions > Build ZayroM1ScalperPro.algo > exécution réussie > Artifacts 
 - Les petits capitaux peuvent être bloqués par la marge et le volume minimum ; le robot ne dépasse pas le budget de risque pour forcer un trade.
 - Le simulateur research/backtest.py est exploratoire et n'a pas la parité avec le robot cTrader. Les données Dukascopy ont été limitées par HTTP 429 dans GitHub Actions.
 
+Une autre source gratuite (HistData) a permis une étude indépendante sur douze mois. Avec les coûts fixes hypothétiques de 0,8 pip et 7 USD/lot aller-retour, le modèle a simulé zéro trade à 20 $, 50 $ et 100 $, et −231,46 USD sur 10 000 $ (46 trades). Sa fenêtre hors échantillon est aussi négative. Voir [le rapport détaillé](reports/PROXY_12MO_2026-12-08.md). Il ne prouve pas la performance du cBot.
+
 Pepperstone Razor indique une commission FX/or à partir de 3,50 USD par lot et par côté, avec arrondi pour petits lots. Vérifier les coûts exacts du compte, sa devise et son spread dans cTrader avant CostsVerified=true. Voir VALIDATION_V3.md.

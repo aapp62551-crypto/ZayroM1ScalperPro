@@ -8,8 +8,8 @@
 | News | Filtre UTC manuel ; aucun flux automatique vérifié sur Cloud. |
 | Telegram | HTTP non envoyé depuis Cloud ; aucun token dans le dépôt. |
 | Commissions | Pepperstone Razor annonce à partir de 3,50 USD/lot/côté ; montant réel du compte non confirmé. |
-| Historique | Dukascopy a répondu HTTP 429 aux téléchargements en CI ; workflow de recherche manuel. |
-| Backtest | Aucun backtest cTrader natif sur 12 mois établi. Pas de bénéfice net ou hors échantillon validé. |
+| Historique | Dukascopy a répondu HTTP 429 ; HistData a fourni 369 554 bougies M1 retenues sur douze mois après exclusion de huit minutes contradictoires. |
+| Backtest | Aucun backtest **cTrader natif** établi. Étude OHLC indépendante réalisée : 0 trade aux capitaux 20/50/100 $, et −231,46 USD sur 10 000 $ avec coûts hypothétiques ; holdout −31,86 USD sur 7 trades. Voir le rapport dans reports/. |
 
 ## Mesures nécessaires
 
