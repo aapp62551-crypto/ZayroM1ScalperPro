@@ -12,9 +12,6 @@ permissions:
   contents: read
 jobs:
   backtest:
-    # The current cTrader.Automate SDK exports net6.0 and the current CLI
-    # requires net8.0 algos. Never claim a native backtest from this workflow.
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -46,6 +43,7 @@ jobs:
           algo=$(find bin/Release -name '*.algo' -print -quit)
           test -n "$algo"
           cp "$algo" reports/bot.algo
+          docker run --rm -v "$PWD/reports:/work:ro" ghcr.io/spotware/ctrader-console:5.9.11 metadata /work/bot.algo
           pwdfile=$(mktemp)
           trap 'rm -f "$pwdfile"' EXIT
           chmod 600 "$pwdfile"
