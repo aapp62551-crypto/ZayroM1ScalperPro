@@ -1,18 +1,31 @@
-name: Validate alternate free M1 source
+name: Twelve-month independent OHLC research
 on:
   push:
     branches: [feature/professional-v3]
-    paths: [.github/workflows/data-probe.yml, research/histdata.py]
+    paths: [.github/workflows/data-probe.yml, research/histdata.py, research/backtest.py]
 permissions:
   contents: read
 jobs:
-  validate:
+  research:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install pandas requests beautifulsoup4
-      - run: python research/histdata.py --sample-month 10
+      - run: pip install numpy pandas requests beautifulsoup4
+      - run: python -m unittest discover -s research -p 'test_*.py'
+      - name: Download and validate source (2025-11-01 to 2026-11-01)
+        run: python research/histdata.py
+      - name: Independent model, hypothetical fixed costs (not cTrader parity)
+        run: |
+          mkdir -p reports
+          python -c "import pandas as p; x=p.read_csv('eurusd_bid.csv'); x[['open','high','low','close']]+=0.00004; x.to_csv('mid.csv',index=False)"
+          python research/backtest.py mid.csv --spread-pips 0.8 --commission-rt 7 --optimize > reports/proxy.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-ohlc-research
+          path: reports/
+          if-no-files-found: warn
