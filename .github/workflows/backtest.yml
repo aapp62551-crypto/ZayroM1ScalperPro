@@ -15,6 +15,8 @@ permissions:
   contents: read
 jobs:
   backtest:
+    # Disabled until a supported .NET 8 algo export is available.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
