@@ -2,6 +2,9 @@ name: Build ZayroM1ScalperPro.algo
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['feature/professional-v3']
+    paths: ['src/**', '**/*.csproj', '.github/workflows/build.yml']
 
 permissions:
   contents: read
