@@ -57,7 +57,7 @@ namespace cAlgo.Robots
             foreach (var p in _r.Positions.Where(x => x.Label == _s.Label))
             {
                 var sym = _r.Symbols.GetSymbol(p.SymbolName);
-                if (!p.StopLoss.HasValue) continue;
+                if (!p.StopLoss.HasValue) return double.PositiveInfinity;
                 double lossDist = p.TradeType == TradeType.Buy ? p.EntryPrice - p.StopLoss.Value : p.StopLoss.Value - p.EntryPrice;
                 if (lossDist > 0) risk += lossDist * p.VolumeInUnits * (sym.PipValue / sym.PipSize);
             }
@@ -82,7 +82,7 @@ namespace cAlgo.Robots
             reason = ""; double eq = _r.Account.Equity;
             riskMoney = eq * _s.RiskPct / 100.0;
             double rem = Math.Min(DailyLossRemaining(), DrawdownRemaining());
-            if (riskMoney > rem) { reason = "budget perte jour/drawdown insuffisant"; return 0; }
+            if (!double.IsFinite(rem) || !double.IsFinite(eq) || eq <= 0 || riskMoney > rem) { reason = "budget perte jour/drawdown insuffisant"; return 0; }
             if (OpenRisk() + riskMoney > eq * _s.MaxTotalRiskPct / 100.0) { reason = "risque total ouvert dépassé"; return 0; }
 
             var sym = sg.Ctx.Symbol;
@@ -92,7 +92,8 @@ namespace cAlgo.Robots
 
             double units = sym.NormalizeVolumeInUnits(riskMoney / lossPerUnit, RoundingMode.Down);
             if (!double.IsFinite(units) || units < sym.VolumeInUnitsMin) { reason = "volume minimum du broker > risque autorisé (aucun dépassement toléré)"; return 0; }
-            if (units > sym.VolumeInUnitsMax) units = sym.VolumeInUnitsMax;
+            if (units > sym.VolumeInUnitsMax) units = sym.NormalizeVolumeInUnits(sym.VolumeInUnitsMax, RoundingMode.Down);
+            if (units < sym.VolumeInUnitsMin || units * lossPerUnit > riskMoney * (1 + 1e-9)) { reason = "volume hors budget"; return 0; }
 
             double margin = sym.GetEstimatedMargin(sg.Type, units);
             if (!double.IsFinite(margin) || margin < 0 || margin * _s.MarginBuffer > _r.Account.FreeMargin) { reason = "marge libre insuffisante"; return 0; }
