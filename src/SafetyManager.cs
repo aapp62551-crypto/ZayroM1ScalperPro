@@ -15,9 +15,10 @@ namespace cAlgo.Robots
 
         public bool Startup()
         {
-            if (_s.EmergencyStop) { Flatten("Emergency Stop actif"); Halt("EmergencyStop=true"); return false; }
+            if (_s.EmergencyStop) { if (!_s.DryRun && (!_r.Account.IsLive || _s.AllowLive)) Flatten("Emergency Stop actif"); Halt("EmergencyStop=true"); return false; }
             if (_r.Account.IsLive && !_s.AllowLive && !_s.DryRun)
             { Halt("Compte réel détecté et AllowLiveTrading=false (DryRun=false). Passez DryRun=true ou autorisez explicitement."); return false; }
+            if (_s.DryRun) return true;
             // Positions orphelines (redémarrage cloud) : sans SL => fermeture
             foreach (var p in _r.Positions.Where(x => x.Label == _s.Label).ToList())
                 if (!p.StopLoss.HasValue) { _log.Error("Position orpheline sans SL fermée : " + p.SymbolName); _r.ClosePosition(p); }
@@ -42,6 +43,7 @@ namespace cAlgo.Robots
         private void Flatten(string why)
         {
             _log.Error("FLATTEN : " + why);
+            if (_s.DryRun || (_r.Account.IsLive && !_s.AllowLive)) return;
             foreach (var p in _r.Positions.Where(x => x.Label == _s.Label).ToList()) _r.ClosePosition(p);
         }
         private void Halt(string why) { Halted = true; _log.Error("ARRÊT DU ROBOT : " + why); _r.Stop(); }
