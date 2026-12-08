@@ -142,6 +142,7 @@ namespace cAlgo.Robots
         protected override void OnStart()
         {
             if (!ParseNews()) { Print("Calendrier UTC invalide."); Stop(); return; }
+            if (!DryRun && ReferenceEquity <= 0) { Print("Renseigner equity de référence avant les ordres démo."); Stop(); return; }
             if (!DryRun && !CostsVerified) { Print("Confirmer les frais broker avant les ordres."); Stop(); return; }
             if (Account.IsLive && !DryRun) { Print("V3: ordres réels bloqués pendant validation."); Stop(); return; }
             if (Turbo && Account.IsLive) { Print("Turbo réservé au compte démo."); Stop(); return; }
@@ -176,11 +177,15 @@ namespace cAlgo.Robots
             return h >= StartHourUtc || h < EndHourUtc;
         }
 
+        private DateTime _lastScan = DateTime.MinValue;
+        protected override void OnTick() { if (Turbo) OnTimer(); }
         protected override void OnTimer()
         {
             try
             {
                 if (_safety == null || _safety.Halted) return;
+                if ((Server.Time - _lastScan).TotalMilliseconds < 250) return;
+                _lastScan = Server.Time;
                 _safety.Tick();
                 if (_safety.Halted) return;
                 ManageTurbo();
@@ -200,6 +205,7 @@ namespace cAlgo.Robots
                     if (_exec.OwnPositionCount() >= MaxPositions) break;
                     var c = sg.Ctx;
                     if (_exec.HasPosition(c.Name)) continue;
+                    if (History.Any(t => t.Label == Label && t.SymbolName == c.Name && t.ClosingTime >= c.M1.OpenTimes.LastValue)) continue;
                     if ((Server.Time - c.LastTradeAttempt).TotalMinutes < CooldownMinutes) continue;
                     if (!_risk.CorrelationOk(c.Name)) { _log.Debug(c.Name + " bloqué: corrélation"); continue; }
                     double riskMoney;
