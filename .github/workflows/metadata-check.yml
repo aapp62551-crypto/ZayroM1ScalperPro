@@ -1,0 +1,21 @@
+name: Verify .algo metadata with official CLI
+on:
+  push:
+    branches: [feature/professional-v3]
+    paths: [.github/workflows/metadata-check.yml]
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build ZayroM1ScalperPro.csproj -c Release
+      - run: |
+          algo=$(find bin/Release -name '*.algo' -print -quit)
+          test -n "$algo"
+          docker run --rm -v "$PWD:/work:ro" ghcr.io/spotware/ctrader-console:5.9.11 metadata "/work/$algo"
