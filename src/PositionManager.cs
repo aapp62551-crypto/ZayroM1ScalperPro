@@ -55,7 +55,7 @@ namespace cAlgo.Robots
                 bool better = buy ? target >= cur + minStep : target <= cur - minStep;
                 if (!better) continue;
 
-                var res = p.ModifyStopLossPrice(Math.Round(target, sym.Digits))
+                var res = p.ModifyStopLossPrice(Math.Round(target, sym.Digits));
                 if (!res.IsSuccessful) _log.Debug("Modif SL refusée " + p.SymbolName + " : " + res.Error);
                 else _log.Info("SL " + p.SymbolName + " -> " + Math.Round(target, sym.Digits));
             }
