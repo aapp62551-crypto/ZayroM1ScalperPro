@@ -28,13 +28,16 @@ namespace cAlgo.Robots
 
         public void Manage()
         {
+            if (_s.DryRun || (_r.Account.IsLive && !_s.AllowLive)) return;
             foreach (var p in _r.Positions.Where(x => x.Label == _s.Label).ToList())
             {
                 var c = _sc.Find(p.SymbolName); if (c == null || !c.Ready) continue;
                 if (!p.StopLoss.HasValue) { _log.Error("Position sans SL -> fermeture " + p.SymbolName); _r.ClosePosition(p); continue; }
 
                 var sym = c.Symbol; double atr = c.Atr.Result.Last(1);
+                if (!double.IsFinite(atr) || atr <= 0) continue;
                 double R = ParseR(p, atr);
+                if (!double.IsFinite(R) || R <= 0) R = atr;
                 bool buy = p.TradeType == TradeType.Buy;
                 double price = buy ? sym.Bid : sym.Ask;
                 double profit = buy ? price - p.EntryPrice : p.EntryPrice - price;
@@ -55,7 +58,9 @@ namespace cAlgo.Robots
                 bool better = buy ? target >= cur + minStep : target <= cur - minStep;
                 if (!better) continue;
 
-                var res = p.ModifyStopLossPrice(Math.Round(target, sym.Digits));
+                target = Math.Round(target, sym.Digits);
+                if (!double.IsFinite(target) || (buy ? target >= sym.Bid : target <= sym.Ask)) continue;
+                var res = p.ModifyStopLossPrice(target);
                 if (!res.IsSuccessful) _log.Debug("Modif SL refusée " + p.SymbolName + " : " + res.Error);
                 else _log.Info("SL " + p.SymbolName + " -> " + Math.Round(target, sym.Digits));
             }
