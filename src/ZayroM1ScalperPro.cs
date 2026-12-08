@@ -17,7 +17,7 @@ namespace cAlgo.Robots
         public bool EmergencyStop { get; set; }
         [Parameter("Logs détaillés", Group = "Sécurité", DefaultValue = false)]
         public bool Verbose { get; set; }
-        [Parameter("Label des ordres", Group = "Sécurité", DefaultValue = "ZAYRO")]
+        [Parameter("Label des ordres", Group = "Sécurité", DefaultValue = "ZAYRO_V3")]
         public string Label { get; set; }
 
         // ---------------- Instruments ----------------
@@ -117,11 +117,33 @@ namespace cAlgo.Robots
             }
         }
 
+        [Parameter("Frais broker vérifiés", Group = "V3", DefaultValue = false)]
+        public bool CostsVerified { get; set; }
+        [Parameter("Blocages news UTC (ISO, séparés par ;)", Group = "V3", DefaultValue = "")]
+        public string NewsUtc { get; set; }
+        [Parameter("Marge news avant/après (min)", Group = "V3", DefaultValue = 30, MinValue = 0)]
+        public int NewsBuffer { get; set; }
+        private readonly List<DateTime> _news = new List<DateTime>();
+        private bool ParseNews()
+        {
+            foreach (var item in (NewsUtc ?? "").Split(new[] {';'}, StringSplitOptions.RemoveEmptyEntries))
+            {
+                DateTime t;
+                if (!DateTime.TryParseExact(item.Trim(), "yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out t)) return false;
+                _news.Add(t);
+            }
+            return true;
+        }
+
         private Settings _cfg; private Log _log; private MarketScanner _scanner; private SignalEngine _engine;
         private RiskManager _risk; private ExecutionManager _exec; private PositionManager _pm; private SafetyManager _safety;
 
         protected override void OnStart()
         {
+            if (!ParseNews()) { Print("Calendrier UTC invalide."); Stop(); return; }
+            if (!DryRun && !CostsVerified) { Print("Confirmer les frais broker avant les ordres."); Stop(); return; }
+            if (Account.IsLive && !DryRun) { Print("V3: ordres réels bloqués pendant validation."); Stop(); return; }
             if (Turbo && Account.IsLive) { Print("Turbo réservé au compte démo."); Stop(); return; }
             _cfg = new Settings
             {
@@ -163,7 +185,7 @@ namespace cAlgo.Robots
                 if (_safety.Halted) return;
                 ManageTurbo();
                 _pm.Manage();
-                if (!_safety.CanTrade() || !InSession()) return;
+                if (!_safety.CanTrade() || !InSession() || _news.Any(t => Math.Abs((Server.Time - t).TotalMinutes) <= NewsBuffer)) return;
 
                 var signals = new List<Signal>();
                 foreach (var c in _scanner.Contexts)
